@@ -8,3 +8,6 @@ tools
 .assetsignore
 wrangler.jsonc
 LICENSE
+.jj
+.wrangler
+.DS_Store
