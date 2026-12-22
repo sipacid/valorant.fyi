@@ -16,7 +16,7 @@
     --glow-soft: rgba(255, 71, 87, 0.15);
     --hud-line: rgba(255, 71, 87, 0.3);
     --grid-line: rgba(255, 71, 87, 0.03);
-    --text-dim: rgba(255, 255, 255, 0.4);
+    --text-dim: rgba(255, 255, 255, 0.58);
     --clip-corner: 12px;
     --font-body: "Rajdhani", sans-serif;
     --font-display: VALORANT, sans-serif;
@@ -51,6 +51,10 @@ body {
     overflow-x: hidden;
     min-height: 100vh;
     position: relative;
+}
+
+body.overlay-open {
+    overflow: hidden;
 }
 
 /* Scan lines — desktop only */
@@ -155,8 +159,9 @@ main::after {
     }
 }
 
-/* Camera shake on lock-in */
-main.shake {
+/* Camera shake on lock-in / bingo celebration */
+main.shake,
+.run-root.shake {
     animation: camera-shake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
@@ -559,7 +564,8 @@ main.shake {
 
 /* Card reveal flash / filter only, transform handled by .chosen-card.
    Chains into chosen-glow so the drop-shadow keeps pulsing after the flash. */
-.card-reveal {
+.card-reveal,
+.slider .card.chosen-card {
     animation:
         reveal-flash 0.6s ease-out forwards,
         chosen-glow 2s 0.6s ease-in-out infinite;
@@ -613,9 +619,9 @@ button {
 /* The staggered entrance belongs to the landing row only. Applying it to every
    button left the overlay's All/None/Done invisible but clickable for a second
    after load, so an early click hit a control you couldn't see yet. */
-.landing-buttons button {
+.landing-buttons {
     opacity: 0;
-    animation: fadeInUp 0.6s 1s forwards;
+    animation: fadeInUp 0.45s ease forwards;
 }
 
 button:hover {
@@ -623,10 +629,23 @@ button:hover {
     animation: glitch 0.3s ease;
 }
 
-.landing-buttons button:hover {
-    animation:
-        glitch 0.3s ease,
-        fadeInUp 0.6s 1s forwards;
+button:disabled,
+button:disabled:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-dim);
+    border-color: var(--panel-line, rgba(255, 255, 255, 0.08));
+    opacity: 0.6;
+    cursor: not-allowed;
+    animation: none;
+    filter: none;
+}
+
+button:focus-visible,
+.manage-row input:focus-visible,
+select:focus-visible,
+input:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
 }
 
 button:active {
@@ -680,21 +699,48 @@ button:active {
 
 #post-spin-buttons {
     position: absolute;
-    bottom: clamp(0.75rem, 3vh, 3rem);
+    bottom: clamp(3.375rem, 6vh, 4.5rem);
     left: 50%;
     transform: translate(-50%, 15px);
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.6rem;
+    width: min(calc(100vw - 1.5rem), 52rem);
+    box-sizing: border-box;
     opacity: 0;
+    visibility: hidden;
     animation: post-spin-buttons-in 0.5s 0.8s forwards;
     z-index: 200;
-    white-space: nowrap;
+    white-space: normal;
 }
 
 @keyframes post-spin-buttons-in {
+    from {
+        opacity: 0;
+        visibility: hidden;
+        transform: translate(-50%, 15px);
+    }
     to {
         opacity: 1;
+        visibility: visible;
         transform: translate(-50%, 0);
     }
+}
+
+#post-spin-buttons button {
+    margin: 0;
+    width: auto;
+    height: auto;
+}
+
+#post-spin-buttons button:disabled {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--panel-line, rgba(255, 255, 255, 0.08));
+    color: var(--text-dim);
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 #spin-again {
@@ -747,9 +793,18 @@ button:active {
 
 .landing-buttons {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 0.75rem;
     align-items: center;
+    max-width: calc(100vw - 1.5rem);
+    padding: 0 0.5rem;
+    box-sizing: border-box;
     z-index: 100;
+}
+
+.landing-buttons button {
+    margin: 0;
 }
 
 #agents-button,
@@ -772,9 +827,9 @@ button:active {
 #post-agents-button,
 #post-challenges-button,
 #post-share-button {
-    padding: 0.4rem 1.6rem;
+    padding: 0.4rem 1.3rem;
     background: var(--background-end);
-    margin: 1rem;
+    margin: 0;
     font-size: 0.8rem;
     width: auto;
     height: auto;
@@ -789,8 +844,8 @@ button:active {
 }
 
 #post-challenge-start {
-    margin: 1rem;
-    padding: 0.4rem 1.8rem;
+    margin: 0;
+    padding: 0.4rem 1.4rem;
     width: auto;
     height: auto;
     font-size: 0.8rem;
@@ -808,7 +863,7 @@ button:active {
 #selection-overlay {
     position: fixed;
     inset: 0;
-    z-index: 9500;
+    z-index: 10000;
     background: rgba(15, 15, 18, 0.95);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
@@ -1216,5 +1271,140 @@ body.spin-active .scan-bar {
     100% {
         transform: translateY(-10vh) translateX(30px);
         opacity: 0;
+    }
+}
+
+/* ------ Responsive tweaks ------ */
+
+@media (max-width: 600px) {
+    .hud-top-left {
+        display: none;
+    }
+
+    .landing-buttons {
+        gap: 0.5rem;
+    }
+
+    #start {
+        width: 8.5rem;
+        padding: 0.75rem 1rem;
+        font-size: 0.9rem;
+    }
+
+    #challenges-button,
+    #agents-button {
+        padding: 0.55rem 0.9rem;
+        font-size: 0.78rem;
+    }
+
+    #post-spin-buttons {
+        bottom: 4.5rem;
+        gap: 0.5rem;
+    }
+
+    #post-spin-buttons button {
+        padding: 0.45rem 0.9rem;
+        font-size: 0.72rem;
+        letter-spacing: 0.08em;
+    }
+
+    #spin-again {
+        width: auto;
+        padding: 0.4rem 1.1rem;
+    }
+
+    .chosen-card {
+        transform: rotateY(0deg) translateZ(90px) translateY(-6vh);
+    }
+}
+
+@media (max-width: 380px) {
+    .card {
+        height: 300px;
+    }
+    .card--challenge {
+        height: 240px;
+    }
+}
+
+@media (max-width: 520px) {
+    #selection-overlay {
+        padding: 4.5rem 1rem 1rem;
+    }
+
+    .selection-grid {
+        grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+        gap: 1rem 0.6rem;
+    }
+
+    .selection-card {
+        gap: 0.3rem;
+    }
+
+    .selection-card-label {
+        font-size: 0.7rem;
+    }
+
+    .selection-header {
+        margin-bottom: 0.75rem;
+    }
+}
+
+@media (max-height: 520px) {
+    .card {
+        height: 210px;
+    }
+
+    .card--challenge {
+        height: 190px;
+    }
+
+    .chosen-card {
+        transform: rotateY(0deg) translateZ(0) translateY(2vh);
+    }
+
+    #post-spin-buttons {
+        bottom: 0.75rem;
+    }
+
+    .hud-top-left,
+    .hud-bottom-right {
+        display: none;
+    }
+}
+
+/* ------ Reduced motion ------ */
+
+@media (prefers-reduced-motion: reduce) {
+    main::before,
+    .hud-text,
+    #header,
+    .landing-buttons,
+    #post-spin-buttons,
+    .chosen-card,
+    .chosen-card::before,
+    .chosen-card::after {
+        animation-duration: 0.001ms !important;
+        animation-delay: 0ms !important;
+        animation-iteration-count: 1 !important;
+    }
+
+    .slider,
+    .slider .card,
+    .card-reveal,
+    .slider .card.chosen-card {
+        animation: none !important;
+    }
+
+    .slider .card-wrap:not(.chosen-wrap) {
+        display: none !important;
+    }
+
+    .feed-column,
+    .particle,
+    .scan-bar,
+    main.shake,
+    .run-root.shake {
+        animation: none !important;
     }
 }

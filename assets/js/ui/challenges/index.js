@@ -12,6 +12,9 @@
   let prefs = VF.runState.loadPrefs();
   let lockedAgent = null;
   let teardowns = [];
+  let booting = true;
+  let flashTimer = null;
+  let focusAfterRender = null;
 
   const modeOrder = ["bingo", "gauntlet", "ruleset", "draw"];
   const modeOf = (name) => VF.modes[name];
@@ -51,7 +54,9 @@
     });
     const usable =
       mode.kind === "any" ? pool : pool.filter((e) => e.kind === mode.kind);
-    return { have: usable.length, need: mode.needs(seedObj) };
+    const have =
+      typeof mode.availableCount === "function" ? mode.availableCount(usable) : usable.length;
+    return { have, need: mode.needs(seedObj) };
   }
 
   // ------------------------------------------------------------------
@@ -78,7 +83,7 @@
     });
     const state = mode.build({
       seedStr,
-      seed: { ...seedObj, shared: !prefs.local },
+      seed: { ...seedObj, shared: false },
       pool,
       agent: prefs.agentMode === 1 ? lockedAgent : null,
     });
@@ -98,9 +103,22 @@
 
   function startRun(modeName) {
     const state = buildRun(modeName);
-    if (!state) return;
+    if (!state) {
+      const info = availability(modeName);
+      const msg = `Only ${info.have} challenge${info.have === 1 ? "" : "s"} available — ${modeOf(modeName).label} needs ${info.need}.`;
+      VF.toast(msg, "warn");
+      if (VF.router.current() === "modes") {
+        renderPicker();
+      } else {
+        VF.router.setSeedParam(null);
+        VF.router.go("modes");
+      }
+      return;
+    }
+    hideBanner();
     VF.router.setSeedParam(state.local ? null : state.seed);
     VF.router.go("run");
+    window.scrollTo(0, 0);
   }
 
   /** "I'm finished" — used by the run footer's Exit and by draw mode's Done. */
@@ -108,13 +126,20 @@
     VF.runState.clearRun();
     VF.router.setSeedParam(null);
     VF.router.go("landing");
+    window.scrollTo(0, 0);
   }
 
   function teardown() {
     for (const fn of teardowns) fn();
     teardowns = [];
-    VF.spin.clearPostSpinButtons();
     document.body.classList.remove("carousel-takeover");
+    if (runRootEl) {
+      runRootEl.innerHTML = "";
+      delete runRootEl.dataset.mode;
+    }
+    // Leaving a spin or draw behind must not leave its timers, cards or
+    // spin-active backdrop attached to the next screen.
+    VF.spin.backToLanding();
   }
 
   // ------------------------------------------------------------------
@@ -138,7 +163,10 @@
       subtitle(s) {
         const bits = [];
         if (s.agent) bits.push(`Locked to ${s.agent}`);
-        else bits.push("Any agent");
+        else {
+          const seedObj = VF.seed.decodeSeed(s.seed);
+          bits.push(seedObj && seedObj.agentMode === 1 ? "Your agent" : "Any agent");
+        }
         bits.push(s.local ? "Your custom pool" : "Official pool");
         return VF.el("p", { class: "run-subtitle", textContent: bits.join(" · ") });
       },
@@ -158,6 +186,7 @@
               VF.runState.clearRun();
               VF.router.setSeedParam(null);
               VF.router.go("modes");
+              window.scrollTo(0, 0);
             },
           }),
           VF.el("button", {
@@ -174,6 +203,7 @@
             type: "button",
             class: "run-action",
             textContent: "Challenge pool",
+            dataset: { overlayOpener: "manage-overlay" },
             onClick: VF.manage.open,
           }),
           VF.el("button", {
@@ -185,10 +215,10 @@
         ]);
       },
       shake() {
-        const main = VF.qs("main");
-        if (!main) return;
-        main.classList.add("shake");
-        setTimeout(() => main.classList.remove("shake"), 320);
+        const target = VF.router.current() === "landing" ? VF.qs("main") : runRootEl;
+        if (!target) return;
+        target.classList.add("shake");
+        setTimeout(() => target.classList.remove("shake"), 320);
       },
       flash(text) {
         if (!flashEl) return;
@@ -197,7 +227,8 @@
         // Force a reflow so the animation restarts on a repeat win.
         void flashEl.offsetWidth;
         flashEl.classList.add("is-on");
-        setTimeout(() => flashEl.classList.remove("is-on"), 1200);
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => flashEl.classList.remove("is-on"), 1200);
       },
       carousel(on) {
         document.body.classList.toggle("carousel-takeover", Boolean(on));
@@ -227,7 +258,7 @@
       VF.toast("Link copied — everyone gets the same challenges.", "ok");
       VF.confirmButton(button, "Copied!");
     } else {
-      VF.toast("Couldn't copy automatically — copy the link from the box.", "warn");
+      VF.toast("Couldn't copy automatically — copy the link manually.", "warn");
     }
   }
 
@@ -253,6 +284,11 @@
     // first challenge), and a stale copy here made the toggle look untouched.
     // Every mutation persists immediately, so loading is always current.
     prefs = VF.runState.loadPrefs();
+    const active = document.activeElement;
+    const previousFocus =
+      focusAfterRender ||
+      (active && pickerEl.contains(active) ? active.dataset.focusKey : null);
+    focusAfterRender = null;
     pickerEl.innerHTML = "";
 
     const modeCards = VF.el(
@@ -262,16 +298,38 @@
         const mode = modeOf(name);
         const { have, need } = availability(name);
         const ok = have >= need;
+        const selected = prefs.mode === name;
         const card = VF.el(
           "button",
           {
             type: "button",
-            class: `mode-card${prefs.mode === name ? " is-selected" : ""}${ok ? "" : " is-short"}`,
+            class: `mode-card${selected ? " is-selected" : ""}${ok ? "" : " is-short"}`,
             role: "radio",
-            "aria-checked": String(prefs.mode === name),
+            "aria-checked": String(selected),
+            tabIndex: selected ? 0 : -1,
+            dataset: { focusKey: `mode-${name}` },
             onClick() {
               prefs.mode = name;
               VF.runState.savePrefs(prefs);
+              focusAfterRender = `mode-${name}`;
+              renderPicker();
+            },
+            onKeydown(event) {
+              const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+              if (!keys.includes(event.key)) return;
+              event.preventDefault();
+              let index = modeOrder.indexOf(prefs.mode);
+              if (event.key === "Home") index = 0;
+              else if (event.key === "End") index = modeOrder.length - 1;
+              else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                index = (index + 1) % modeOrder.length;
+              } else {
+                index = (index - 1 + modeOrder.length) % modeOrder.length;
+              }
+              const next = modeOrder[index];
+              prefs.mode = next;
+              VF.runState.savePrefs(prefs);
+              focusAfterRender = `mode-${next}`;
               renderPicker();
             },
           },
@@ -281,7 +339,7 @@
             VF.el("span", {
               class: "mode-availability",
               textContent: ok
-                ? `${have} challenges available`
+                ? `${have} challenge${have === 1 ? "" : "s"} available`
                 : `Needs ${need}, only ${have} available`,
             }),
           ],
@@ -293,16 +351,28 @@
     const agentRow = VF.el("div", { class: "picker-row" }, [
       VF.el("span", { class: "picker-label", textContent: "Agent" }),
       VF.el("div", { class: "picker-controls" }, [
-        toggle("Any agent", prefs.agentMode === 0, () => {
-          prefs.agentMode = 0;
-          VF.runState.savePrefs(prefs);
-          renderPicker();
-        }),
-        toggle("Lock to my agent", prefs.agentMode === 1, () => {
-          prefs.agentMode = 1;
-          VF.runState.savePrefs(prefs);
-          renderPicker();
-        }),
+        toggle(
+          "Any agent",
+          prefs.agentMode === 0,
+          () => {
+            prefs.agentMode = 0;
+            VF.runState.savePrefs(prefs);
+            renderPicker();
+          },
+          "",
+          "agent-any",
+        ),
+        toggle(
+          "Lock to my agent",
+          prefs.agentMode === 1,
+          () => {
+            prefs.agentMode = 1;
+            VF.runState.savePrefs(prefs);
+            renderPicker();
+          },
+          "",
+          "agent-lock",
+        ),
         prefs.agentMode === 1 ? agentSelect() : null,
       ]),
     ]);
@@ -325,6 +395,7 @@
               renderPicker();
             },
             `tier-toggle tier-toggle--${tier.id}`,
+            `tier-${index}`,
           ),
         ),
       ),
@@ -347,6 +418,7 @@
               renderPicker();
             },
             `difficulty-toggle difficulty-toggle--${d}`,
+            `diff-${d}`,
           ),
         ),
       ),
@@ -355,21 +427,39 @@
     const optRow = VF.el("div", { class: "picker-row" }, [
       VF.el("span", { class: "picker-label", textContent: "Options" }),
       VF.el("div", { class: "picker-controls" }, [
-        toggle("Free centre square", Boolean(prefs.opts & VF.seed.OPT_FREE_CENTER), () => {
-          prefs.opts ^= VF.seed.OPT_FREE_CENTER;
-          VF.runState.savePrefs(prefs);
-          renderPicker();
-        }),
-        toggle("No meme challenges", Boolean(prefs.opts & VF.seed.OPT_NO_MEME), () => {
-          prefs.opts ^= VF.seed.OPT_NO_MEME;
-          VF.runState.savePrefs(prefs);
-          renderPicker();
-        }),
-        toggle("Include my own challenges", Boolean(prefs.local), () => {
-          prefs.local = !prefs.local;
-          VF.runState.savePrefs(prefs);
-          renderPicker();
-        }),
+        toggle(
+          "Free centre square",
+          Boolean(prefs.opts & VF.seed.OPT_FREE_CENTER),
+          () => {
+            prefs.opts ^= VF.seed.OPT_FREE_CENTER;
+            VF.runState.savePrefs(prefs);
+            renderPicker();
+          },
+          "",
+          "opt-free",
+        ),
+        toggle(
+          "No meme challenges",
+          Boolean(prefs.opts & VF.seed.OPT_NO_MEME),
+          () => {
+            prefs.opts ^= VF.seed.OPT_NO_MEME;
+            VF.runState.savePrefs(prefs);
+            renderPicker();
+          },
+          "",
+          "opt-nomeme",
+        ),
+        toggle(
+          "Include my own challenges",
+          Boolean(prefs.local),
+          () => {
+            prefs.local = !prefs.local;
+            VF.runState.savePrefs(prefs);
+            renderPicker();
+          },
+          "",
+          "opt-local",
+        ),
       ]),
     ]);
 
@@ -382,6 +472,7 @@
       id: "challenge-start",
       textContent: `Start ${modeOf(prefs.mode).label}`,
       disabled: blocked,
+      dataset: { focusKey: "start" },
       onClick: () => startRun(prefs.mode),
     });
 
@@ -391,7 +482,7 @@
           role: "status",
           textContent: needsAgent
             ? "Pick an agent above, or switch to Any agent."
-            : `Only ${have} challenges available — this mode needs ${need}.`,
+            : `Only ${have} challenge${have === 1 ? "" : "s"} available — this mode needs ${need}.`,
         })
       : null;
 
@@ -414,24 +505,32 @@
           type: "button",
           class: "run-action",
           textContent: "Challenge pool",
+          dataset: { focusKey: "manage", overlayOpener: "manage-overlay" },
           onClick: VF.manage.open,
         }),
         VF.el("button", {
           type: "button",
           class: "run-action",
           textContent: "Back",
+          dataset: { focusKey: "back" },
           onClick: () => VF.router.go("landing"),
         }),
       ]),
     );
+
+    if (previousFocus) {
+      const target = pickerEl.querySelector(`[data-focus-key="${previousFocus}"]`);
+      if (target) target.focus();
+    }
   }
 
-  function toggle(label, active, onClick, extraClass) {
+  function toggle(label, active, onClick, extraClass, focusKey) {
     return VF.el("button", {
       type: "button",
       class: `picker-toggle${active ? " is-active" : ""}${extraClass ? ` ${extraClass}` : ""}`,
       "aria-pressed": String(active),
       textContent: label,
+      dataset: focusKey ? { focusKey } : undefined,
       onClick,
     });
   }
@@ -440,8 +539,10 @@
     const select = VF.el("select", {
       class: "picker-select",
       "aria-label": "Which agent to lock challenges to",
+      dataset: { focusKey: "agent-select" },
       onChange() {
         lockedAgent = select.value || null;
+        VF.runState.saveLockedAgent(lockedAgent);
         renderPicker();
       },
     });
@@ -457,14 +558,35 @@
     if (!runRootEl) return;
     teardown();
 
+    const rawSaved = VF.store.read("challenges/run", null);
     const state = VF.runState.loadRun();
     if (!state) {
-      VF.router.go("modes");
+      VF.router.go("modes", { replace: true });
+      if (rawSaved) {
+        showBanner("That saved card couldn't be loaded — pick a mode to start a new one.", "warn");
+      }
       return;
     }
-    if (!rehydrate(state)) {
-      showBanner("That card was made with a newer challenge list. Refresh the page.", "warn");
-      VF.router.go("modes");
+    const sharedParam = VF.router.seedParam();
+    if (sharedParam && state.seed !== sharedParam) {
+      // A shared link failed to adopt (stale/unbuildable); don't let an
+      // unrelated saved run masquerade as the card at that link.
+      VF.router.go("modes", { replace: true });
+      return;
+    }
+    const seedObj = VF.seed.decodeSeed(state.seed);
+    if (!seedObj) {
+      VF.router.go("modes", { replace: true });
+      showBanner("That card's seed isn't valid. Pick a mode to start a new one.", "warn");
+      return;
+    }
+    const compat = VF.seed.compatibility(seedObj);
+    if (!compat.ok) {
+      VF.router.go("modes", { replace: true });
+      showBanner(
+        "This card was made with a newer challenge list — refresh the page to catch up.",
+        "warn",
+      );
       return;
     }
 
@@ -485,7 +607,10 @@
     // switches the custom pool on when you add your first challenge), so saving
     // the stale module copy here quietly reverted that.
     prefs = VF.runState.loadPrefs();
-    if (agent) lockedAgent = agent;
+    if (agent) {
+      lockedAgent = agent;
+      VF.runState.saveLockedAgent(lockedAgent);
+    }
     if (agent && prefs.agentMode === 0) {
       // Coming straight off a spin, locking to that agent is the obvious intent.
       prefs.agentMode = 1;
@@ -503,6 +628,7 @@
     prefs = VF.runState.loadPrefs();
     if (agent) {
       lockedAgent = agent;
+      VF.runState.saveLockedAgent(lockedAgent);
       prefs.agentMode = 1;
       VF.runState.savePrefs(prefs);
     }
@@ -524,8 +650,14 @@
    * rather than whatever this browser had saved.
    */
   function adoptSharedSeed() {
-    const seedStr = VF.router.seedParam();
-    if (!seedStr) return false;
+    const params = new URLSearchParams(location.search);
+    if (!params.has("c")) return false;
+    const seedStr = params.get("c");
+    if (!seedStr) {
+      showBanner("That share link isn't valid.", "warn");
+      VF.router.setSeedParam(null);
+      return false;
+    }
 
     const seedObj = VF.seed.decodeSeed(seedStr);
     if (!seedObj) {
@@ -545,8 +677,10 @@
 
     const existing = VF.runState.loadRun();
     if (existing && existing.seed === seedStr) {
-      // Same card, already in progress — keep the marks.
-      showSharedBanner();
+      // Same card, already in progress — keep the marks. Only re-show the
+      // shared banner if this run actually originated from a shared link;
+      // otherwise reloading your own official card falsely calls it shared.
+      if (existing.shared === true) showSharedBanner();
       return true;
     }
 
@@ -577,20 +711,22 @@
 
   function init() {
     prefs = VF.runState.loadPrefs();
-    lockedAgent = VF.spin.getLastAgent();
+    lockedAgent = VF.runState.loadLockedAgent() || VF.spin.getLastAgent();
 
     const adopted = adoptSharedSeed();
 
     VF.router.onRoute((screen) => {
+      VF.manage?.close();
+      VF.agentPool?.close();
       if (screen === "modes") {
-        hideBannerIfLocal();
+        if (!booting) hideBannerIfLocal();
         renderPicker();
         teardown();
       } else if (screen === "run") {
         renderRun();
       } else {
         teardown();
-        hideBanner();
+        if (!booting) hideBanner();
         VF.spin.backToLanding();
       }
     });
@@ -598,6 +734,7 @@
     VF.router.init();
 
     if (adopted && VF.router.current() !== "run") VF.router.go("run");
+    booting = false;
   }
 
   function hideBannerIfLocal() {

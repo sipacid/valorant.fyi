@@ -33,8 +33,9 @@
 
     // Deprecated but still widely supported, and works in contexts the async API
     // refuses. Beats opening a modal dialog the user has to dismiss.
+    let field = null;
     try {
-      const field = VF.el("textarea", { value: url, readOnly: true });
+      field = VF.el("textarea", { value: url, readOnly: true });
       field.setAttribute("aria-hidden", "true");
       // Off-screen rather than display:none, which isn't selectable.
       field.style.cssText = "position:fixed;top:-1000px;left:-1000px;opacity:0";
@@ -42,10 +43,11 @@
       field.select();
       field.setSelectionRange(0, url.length);
       const ok = document.execCommand("copy");
-      field.remove();
       if (ok) return { ok: true, via: "execCommand", url };
     } catch {
       // Fall through to the dialog.
+    } finally {
+      if (field) field.remove();
     }
 
     window.prompt("Copy this link:", url);

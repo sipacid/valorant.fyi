@@ -16,8 +16,13 @@
 
   /** The agent the last spin landed on — seeds the challenge screen's agent lock. */
   let lastAgent = null;
+  let spinTimer = null;
 
   function resetSliderAnimation() {
+    if (spinTimer) {
+      clearTimeout(spinTimer);
+      spinTimer = null;
+    }
     sliderElement.innerHTML = "";
     sliderElement.classList.remove("spin-complete");
     document.body.classList.remove("spin-active");
@@ -74,7 +79,9 @@
 
     VF.audio.scheduleSpinSound(ANIMATION_DURATION);
 
-    setTimeout(() => {
+    clearTimeout(spinTimer);
+    spinTimer = setTimeout(() => {
+      spinTimer = null;
       const cards = sliderElement.querySelectorAll(".card");
       const chosenCard = cards[CHOSEN_CARD_INDEX];
       if (!chosenCard) return;
@@ -97,8 +104,16 @@
     const row = VF.el(
       "div",
       { id: "post-spin-buttons" },
-      buttons.map(({ id, label, onClick }) =>
-        VF.el("button", { id, type: "button", textContent: label, onClick }),
+      buttons.map(({ id, label, onClick, disabled, title, dataset }) =>
+        VF.el("button", {
+          id,
+          type: "button",
+          textContent: label,
+          onClick,
+          disabled,
+          title,
+          dataset,
+        }),
       ),
     );
     sliderElement.parentNode.appendChild(row);
@@ -112,6 +127,10 @@
   function start() {
     const pool = VF.agentPool.getPool();
     if (!pool.length) {
+      // Restore the landing controls even when this was triggered from a
+      // post-spin "Spin Again" / chosen-card click; otherwise closing the pool
+      // overlay leaves a blank screen with no way back.
+      backToLanding();
       showPoolWarning(true);
       VF.agentPool.open();
       return;
@@ -127,7 +146,16 @@
         new VF.Card(data.title, data.imgSrc, data.imgAlt, position).createCard(),
       onLand(data, cardElement) {
         lastAgent = data.title;
+        cardElement.setAttribute("role", "button");
+        cardElement.tabIndex = 0;
+        cardElement.setAttribute("aria-label", `${data.title} — spin again`);
         cardElement.addEventListener("click", reset);
+        cardElement.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            reset();
+          }
+        });
         showPostSpinButtons([
           { id: "spin-again", label: "Spin Again", onClick: reset },
           {
@@ -140,7 +168,12 @@
             label: "Options",
             onClick: () => VF.challenges.open({ agent: lastAgent }),
           },
-          { id: "post-agents-button", label: "Agents", onClick: VF.agentPool.open },
+          {
+            id: "post-agents-button",
+            label: "Agents",
+            onClick: VF.agentPool.open,
+            dataset: { overlayOpener: "selection-overlay" },
+          },
         ]);
       },
     });

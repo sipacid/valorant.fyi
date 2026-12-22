@@ -79,7 +79,11 @@
             { id: "spin-again", label: "Draw Again", onClick: () => api.reroll() },
             {
               id: "post-share-button",
-              label: "Share",
+              label: state.local ? "Can't share" : "Share",
+              disabled: Boolean(state.local),
+              title: state.local
+                ? "Cards using your custom pool can't be shared — others don't have your challenges."
+                : "Copy a link so everyone gets the same challenge.",
               onClick: (event) => api.share(event.currentTarget),
             },
             {

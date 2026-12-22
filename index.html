@@ -72,7 +72,7 @@
       <div class="landing-buttons">
         <button id="start" type="button">Start</button>
         <button id="challenges-button" type="button">Challenges</button>
-        <button id="agents-button" type="button">Agents</button>
+        <button id="agents-button" type="button" data-overlay-opener="selection-overlay">Agents</button>
       </div>
       <p id="pool-warning" class="pool-warning" hidden role="status">
         Every agent is switched off — turn at least one back on to spin.
@@ -123,6 +123,7 @@
       </div>
 
       <ul class="manage-list" id="manage-list"></ul>
+      <p class="manage-empty" id="manage-empty" hidden role="status">No challenges match these filters.</p>
 
       <form class="manage-add" id="manage-add">
         <h3>Add your own</h3>

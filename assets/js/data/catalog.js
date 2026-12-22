@@ -1086,6 +1086,7 @@
     typeof fn === "function" ? fn(params) : fn !== undefined ? fn : fallback;
 
   function finalize(entry) {
+    const raw = entry && typeof entry === "object" && !Array.isArray(entry) ? entry : {};
     const e = {
       slots: [],
       tags: [],
@@ -1096,8 +1097,23 @@
       conflictGroup: null,
       since: 1,
       removedIn: null,
-      ...entry,
+      ...raw,
     };
+    if (typeof e.id !== "string") e.id = "usr.invalid";
+    if (typeof e.text !== "string") e.text = String(e.text ?? "");
+    e.slots = Array.isArray(e.slots)
+      ? e.slots.filter((slot) => typeof slot === "string")
+      : [];
+    if (!e.slots.length && e.text) {
+      e.slots = [...e.text.matchAll(SLOT_RE)].map((m) => m[1]);
+    }
+    e.tags = Array.isArray(e.tags)
+      ? e.tags.filter((tag) => typeof tag === "string")
+      : [];
+    if (!Number.isInteger(e.difficulty) || !DIFFICULTY_POINTS[e.difficulty]) {
+      e.difficulty = 2;
+    }
+    if (e.scope !== "round") e.scope = "match";
     e.points = DIFFICULTY_POINTS[e.difficulty];
     // The generator that produced this entry, used to stop one family taking
     // over a card (VF.runState.pickEntries). A literal has no `/`, so it is its
@@ -1114,7 +1130,11 @@
     // shared card. A custom entry only exists on the machine that wrote it, so
     // it can never be sharable regardless of its other fields.
     e.sharable =
-      !e.custom && e.agent === null && e.role === null && !e.slots.includes("passive");
+      !e.custom &&
+      e.agent === null &&
+      e.role === null &&
+      typeof e.text === "string" &&
+      !e.slots.includes("passive");
     return e;
   }
 

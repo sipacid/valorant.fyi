@@ -17,9 +17,13 @@
   const listeners = new Set();
 
   function load() {
-    const fallback = VF.cardsData.map((card) => card.title);
+    const validTitles = new Set(VF.cardsData.map((card) => card.title));
+    const fallback = [...validTitles];
     const stored = VF.store.read(STORAGE_KEY, fallback);
-    return new Set(Array.isArray(stored) ? stored : fallback);
+    if (!Array.isArray(stored)) return new Set(fallback);
+    return new Set(
+      stored.filter((title) => typeof title === "string" && validTitles.has(title)),
+    );
   }
 
   function save() {

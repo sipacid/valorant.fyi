@@ -16,15 +16,41 @@
   const formEl = VF.qs("#manage-add");
   const agentSelectEl = VF.qs("#manage-add-agent");
   const noticeEl = VF.qs("#manage-notice");
+  const emptyEl = VF.qs("#manage-empty");
 
   let rows = [];
   let searchTimer = null;
   let noticeTimer = null;
 
+  function refreshPickerIfVisible() {
+    if (VF.router.current() === "modes") VF.challenges.renderPicker();
+  }
+
+  /** Disabling built-ins changes "your own runs" — switch to the local pool so
+   *  the choice actually applies (and matches adding a custom challenge). */
+  function useLocalPool() {
+    const prefs = VF.runState.loadPrefs();
+    if (prefs.local) return;
+    prefs.local = true;
+    VF.runState.savePrefs(prefs);
+  }
+
   function allEntries() {
     return [...VF.catalog.CATALOG.filter((e) => e.removedIn === null), ...VF.pool.getCustom()].sort(
       VF.pool.byId,
     );
+  }
+
+  function focusAfterDelete() {
+    const visibleDelete = [...listEl.querySelectorAll(".manage-row:not([hidden]) .manage-delete")].find(
+      (btn) => btn.getClientRects().length > 0,
+    );
+    if (visibleDelete) {
+      visibleDelete.focus();
+      return;
+    }
+    const textInput = formEl?.querySelector('input[name="text"]');
+    if (textInput) textInput.focus();
   }
 
   function buildRow(entry, disabled) {
@@ -35,8 +61,10 @@
       checked: enabled,
       onChange() {
         VF.pool.setEnabled(entry.id, checkbox.checked);
+        if (!checkbox.checked) useLocalPool();
         row.classList.toggle("is-off", !checkbox.checked);
         syncCount();
+        refreshPickerIfVisible();
       },
     });
 
@@ -63,10 +91,13 @@
             type: "button",
             class: "manage-delete",
             textContent: "Delete",
-            title: "Delete this custom challenge",
+            title: `Delete custom challenge: ${entry.text}`,
+            "aria-label": `Delete ${entry.text}`,
             onClick() {
               VF.pool.removeCustom(entry.id);
               refresh();
+              refreshPickerIfVisible();
+              focusAfterDelete();
             },
           })
         : null,
@@ -106,6 +137,7 @@
       const matchesQuery = !query || row.dataset.search.includes(query);
       row.hidden = !(matchesKind && matchesQuery);
     }
+    if (listEl) listEl.scrollTop = 0;
     syncCount();
   }
 
@@ -119,18 +151,32 @@
     const enabled = entries.filter((e) => !disabled.has(e.id)).length;
     const visible = rows.filter((row) => !row.hidden).length;
     countEl.textContent = `${enabled} of ${entries.length} enabled · showing ${visible}`;
+    countEl.classList.toggle("is-empty", visible === 0);
+    if (emptyEl) {
+      const noCustom = kindEl?.value === "custom" && VF.pool.getCustom().length === 0;
+      emptyEl.hidden = visible !== 0;
+      if (!emptyEl.hidden) {
+        emptyEl.textContent = noCustom
+          ? "You haven't added any custom challenges yet."
+          : "No challenges match these filters.";
+      }
+    }
   }
 
   function setAll(enabled) {
     if (enabled) {
       VF.pool.setDisabled(new Set());
     } else {
+      useLocalPool();
       VF.pool.setDisabled(new Set(allEntries().map((e) => e.id)));
     }
     refresh();
+    refreshPickerIfVisible();
   }
 
   function addCustom({ text, kind, difficulty, scope, agent }) {
+    text = String(text ?? "").trim().slice(0, 140);
+    if (!text) return null;
     const slots = [...text.matchAll(VF.catalog.SLOT_RE)].map((m) => m[1]);
     const entry = VF.catalog.finalize({
       id: `usr.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}`,
@@ -161,10 +207,10 @@
           ? "Your own challenges are now included in your runs."
           : "Added — and your own challenges are now switched on. Cards using them can't be shared.",
       );
-      VF.challenges.renderPicker();
     } else {
       announce("Added to your pool.");
     }
+    refreshPickerIfVisible();
     return entry;
   }
 
@@ -188,7 +234,12 @@
   const overlay = VF.makeOverlay(overlayEl, {
     onOpen() {
       populateAgentSelect();
+      if (noticeEl) noticeEl.hidden = true;
+      clearTimeout(noticeTimer);
       refresh();
+    },
+    onClose() {
+      refreshPickerIfVisible();
     },
   });
 
@@ -208,7 +259,10 @@
       event.preventDefault();
       const data = new FormData(formEl);
       const text = String(data.get("text") ?? "").trim();
-      if (!text) return;
+      if (!text) {
+        announce("Type a challenge first.");
+        return;
+      }
       addCustom({
         text,
         kind: String(data.get("kind") ?? "objective"),

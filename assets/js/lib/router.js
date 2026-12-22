@@ -10,14 +10,25 @@
 
   const SCREENS = ["landing", "modes", "run"];
   const listeners = new Set();
+  let lastApplied = null;
 
   function current() {
-    const raw = location.hash.replace(/^#\/?/, "");
+    const raw = location.hash
+      .replace(/^#\/?/, "")
+      .split("?")[0]
+      .replace(/\/+$/, "");
     return SCREENS.includes(raw) ? raw : "landing";
   }
 
-  function go(screen, { seed } = {}) {
+  function go(screen, { seed, replace } = {}) {
     if (seed !== undefined) setSeedParam(seed);
+    if (replace) {
+      const url = new URL(location.href);
+      url.hash = `#/${screen}`;
+      history.replaceState(null, "", url);
+      apply();
+      return;
+    }
     if (current() === screen) {
       apply();
       return;
@@ -38,6 +49,9 @@
   }
 
   function apply() {
+    const key = location.href;
+    if (key === lastApplied) return;
+    lastApplied = key;
     const screen = current();
     document.body.dataset.screen = screen;
     for (const fn of listeners) fn(screen);
@@ -50,6 +64,9 @@
 
   function init() {
     window.addEventListener("hashchange", apply);
+    // Traversing between entries that differ in both query and hash can fire
+    // popstate without hashchange, leaving the URL and screen out of sync.
+    window.addEventListener("popstate", apply);
     apply();
   }
 

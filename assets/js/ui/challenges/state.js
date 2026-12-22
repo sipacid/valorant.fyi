@@ -5,6 +5,7 @@
 
   const RUN_KEY = "challenges/run";
   const PREFS_KEY = "challenges/prefs";
+  const LOCKED_AGENT_KEY = "challenges/locked-agent";
   // 2 came with the `tier` seed field. Saved runs from before it hold seeds in
   // the old layout, so they're dropped rather than misread. 3 came with seed
   // format 3, whose seeds no longer decode at all.
@@ -16,6 +17,7 @@
     diffMask: 0b1111,
     tier: 1, // medium
     opts: VF.seed.OPT_FREE_CENTER,
+    local: false,
   };
 
   /**
@@ -36,19 +38,81 @@
 
   function loadPrefs() {
     const stored = VF.store.read(PREFS_KEY, {});
-    const prefs = { ...DEFAULT_PREFS, ...stored };
-    if (!VF.seed.MODES.includes(prefs.mode)) prefs.mode = DEFAULT_PREFS.mode;
-    if (!prefs.diffMask) prefs.diffMask = DEFAULT_PREFS.diffMask;
-    if (!(prefs.tier >= 0 && prefs.tier < TIERS.length)) prefs.tier = DEFAULT_PREFS.tier;
+    const source =
+      stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+    const prefs = { ...DEFAULT_PREFS };
+    if (VF.seed.MODES.includes(source.mode)) prefs.mode = source.mode;
+    if (source.agentMode === 0 || source.agentMode === 1) prefs.agentMode = source.agentMode;
+    if (Number.isInteger(source.diffMask) && source.diffMask >= 1 && source.diffMask <= 0b1111) {
+      prefs.diffMask = source.diffMask;
+    }
+    if (Number.isInteger(source.tier) && source.tier >= 0 && source.tier < TIERS.length) {
+      prefs.tier = source.tier;
+    }
+    if (
+      Number.isInteger(source.opts) &&
+      source.opts >= 0 &&
+      source.opts <= (VF.seed.OPT_FREE_CENTER | VF.seed.OPT_NO_MEME)
+    ) {
+      prefs.opts = source.opts;
+    }
+    if (typeof source.local === "boolean") prefs.local = source.local;
     return prefs;
   }
 
   const savePrefs = (prefs) => VF.store.write(PREFS_KEY, prefs);
 
+  function loadLockedAgent() {
+    const stored = VF.store.read(LOCKED_AGENT_KEY, null);
+    if (typeof stored !== "string") return null;
+    return VF.cardsData.some((agent) => agent.title === stored) ? stored : null;
+  }
+
+  function saveLockedAgent(title) {
+    if (typeof title === "string" && VF.cardsData.some((agent) => agent.title === title)) {
+      VF.store.write(LOCKED_AGENT_KEY, title);
+    } else {
+      VF.store.remove(LOCKED_AGENT_KEY);
+    }
+  }
+
+  function validRunShape(run) {
+    if (!run || typeof run !== "object" || Array.isArray(run)) return false;
+    if (run.v !== STATE_VERSION) return false;
+    if (!VF.seed.MODES.includes(run.mode)) return false;
+    if (typeof run.seed !== "string" || !run.seed) return false;
+    switch (run.mode) {
+      case "bingo":
+        return (
+          Array.isArray(run.tiles) &&
+          run.tiles.length > 0 &&
+          run.tiles.every((id) => typeof id === "string") &&
+          typeof run.marks === "number"
+        );
+      case "gauntlet":
+        return (
+          Array.isArray(run.queue) &&
+          run.queue.every((id) => typeof id === "string") &&
+          Array.isArray(run.completed) &&
+          Array.isArray(run.skipped) &&
+          Number.isFinite(run.cursor) &&
+          Number.isFinite(run.score)
+        );
+      case "ruleset":
+        return Array.isArray(run.rules) && run.rules.every((id) => typeof id === "string");
+      case "draw":
+        return typeof run.challenge === "string" && run.challenge.length > 0;
+      default:
+        return false;
+    }
+  }
+
   function loadRun() {
     const run = VF.store.read(RUN_KEY, null);
-    if (!run || run.v !== STATE_VERSION) return null;
-    if (!VF.seed.MODES.includes(run.mode)) return null;
+    if (!validRunShape(run)) {
+      if (run !== null) VF.store.remove(RUN_KEY);
+      return null;
+    }
     return run;
   }
 
@@ -241,6 +305,8 @@
     allocateQuota,
     loadPrefs,
     savePrefs,
+    loadLockedAgent,
+    saveLockedAgent,
     loadRun,
     saveRun,
     clearRun,

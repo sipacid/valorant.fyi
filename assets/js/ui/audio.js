@@ -5,50 +5,82 @@
   let muted = VF.store.read(MUTE_KEY, false);
 
   let audioCtx = null;
+  let masterGain = null;
+  const activeSources = new Set();
 
   function getAudioContext() {
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
       audioCtx = new Ctx();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = muted ? 0 : 1;
+      masterGain.connect(audioCtx.destination);
     }
     if (audioCtx.state === "suspended") audioCtx.resume();
     return audioCtx;
   }
 
+  function outputNode(ctx) {
+    return masterGain || ctx.destination;
+  }
+
+  function registerSource(osc) {
+    activeSources.add(osc);
+    osc.addEventListener?.("ended", () => activeSources.delete(osc));
+    return osc;
+  }
+
+  function stopAllSources() {
+    for (const osc of activeSources) {
+      try {
+        osc.stop();
+      } catch {}
+      try {
+        osc.disconnect();
+      } catch {}
+    }
+    activeSources.clear();
+  }
+
   function playTick(time, frequency, duration = 0.04, volume = 0.08) {
+    if (muted) return;
     const ctx = getAudioContext();
     if (!ctx) return;
-    const osc = ctx.createOscillator();
+    const osc = registerSource(ctx.createOscillator());
     const gain = ctx.createGain();
     osc.type = "square";
     osc.frequency.value = frequency;
     gain.gain.setValueAtTime(volume, time);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain);
+    gain.connect(outputNode(ctx));
     osc.start(time);
     osc.stop(time + duration);
   }
 
   function playImpact(time) {
+    if (muted) return;
     const ctx = getAudioContext();
     if (!ctx) return;
-    const osc = ctx.createOscillator();
+    const osc = registerSource(ctx.createOscillator());
     const gain = ctx.createGain();
     osc.type = "sine";
     osc.frequency.setValueAtTime(160, time);
     osc.frequency.exponentialRampToValueAtTime(40, time + 0.35);
     gain.gain.setValueAtTime(0.35, time);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.4);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain);
+    gain.connect(outputNode(ctx));
     osc.start(time);
     osc.stop(time + 0.4);
   }
 
   function playNote(time, frequency, duration, volume = 0.06) {
+    if (muted) return;
     const ctx = getAudioContext();
     if (!ctx || !frequency) return;
-    const osc = ctx.createOscillator();
+    const osc = registerSource(ctx.createOscillator());
     const gain = ctx.createGain();
     osc.type = "square";
     osc.frequency.value = frequency;
@@ -57,7 +89,8 @@
     gain.gain.exponentialRampToValueAtTime(volume, time + 0.02);
     gain.gain.setValueAtTime(volume, time + duration * 0.7);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain);
+    gain.connect(outputNode(ctx));
     osc.start(time);
     osc.stop(time + duration);
   }
@@ -88,9 +121,26 @@
   })();
 
   let rickrollTimer = null;
+  let armedStart = null;
+
+  function disarmRickroll() {
+    if (armedStart) {
+      document.removeEventListener("click", armedStart);
+      armedStart = null;
+    }
+  }
+
+  function stopRickroll() {
+    disarmRickroll();
+    if (rickrollTimer) {
+      clearInterval(rickrollTimer);
+      rickrollTimer = null;
+    }
+  }
 
   /** Schedules one pass of the melody and returns how long it runs, in seconds. */
   function scheduleRickroll() {
+    if (muted) return 0;
     const ctx = getAudioContext();
     if (!ctx) return 0;
     let at = ctx.currentTime + 0.05;
@@ -103,16 +153,19 @@
   }
 
   /**
-   * Loops the chorus until the page is reloaded. Idempotent. Used by the
-   * score-tampering gag — see VF.tamper.
+   * Loops the chorus until the page is reloaded or muted. Idempotent. Used by
+   * the score-tampering gag — see VF.tamper.
    */
   function rickroll() {
-    if (rickrollTimer || muted) return;
+    if (rickrollTimer || armedStart || muted) return;
     const start = () => {
+      armedStart = null;
+      if (muted) return;
       const ctx = getAudioContext();
       if (!ctx) return;
       if (ctx.state === "suspended") {
         // Autoplay policy: no user gesture yet, so try again on their next click.
+        armedStart = start;
         document.addEventListener("click", start, { once: true });
         return;
       }
@@ -167,6 +220,15 @@
     setMuted(value) {
       muted = Boolean(value);
       VF.store.write(MUTE_KEY, muted);
+      if (muted) {
+        stopRickroll();
+        stopAllSources();
+      }
+      if (masterGain && audioCtx) {
+        try {
+          masterGain.gain.setValueAtTime(muted ? 0 : 1, audioCtx.currentTime);
+        } catch {}
+      }
       return muted;
     },
   };

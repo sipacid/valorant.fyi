@@ -86,7 +86,20 @@
     // The tier applies to both halves, so reserving agent tiles doesn't quietly
     // soften a Hard card.
     const agentTiles = VF.runState.pickEntries(slotted, want, rng, draw);
-    const filler = VF.runState.pickEntries(rest, need - agentTiles.length, rng, draw);
+    let filler = VF.runState.pickEntries(rest, need - agentTiles.length, rng, draw);
+    const taken = new Set(agentTiles.concat(filler).map((e) => e.id));
+    if (agentTiles.length + filler.length < need) {
+      // A slotted-heavy pool can leave `rest` too thin for the remaining quota.
+      // Backfill from whatever is left rather than handing back a short board.
+      const remaining = objectives.filter((e) => !taken.has(e.id));
+      const extra = VF.runState.pickEntries(
+        remaining,
+        need - agentTiles.length - filler.length,
+        rng,
+        draw,
+      );
+      filler = filler.concat(extra);
+    }
     return VF.rng.seededShuffle(agentTiles.concat(filler), rng);
   }
 
@@ -99,6 +112,7 @@
 
     const rng = VF.seed.seedRng(seedStr, "bingo:tiles");
     const tiles = pickTiles(objectives, need, rng, seed, seed.agentMode).map((e) => e.id);
+    if (tiles.length < need) return null;
     if (freeCenter) tiles.splice(CENTER, 0, "FREE");
 
     return {

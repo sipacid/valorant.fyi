@@ -13,15 +13,21 @@
 
   const PREFIX = "valorant.fyi/";
   const memory = new Map();
+  // Keys whose last localStorage write failed. Reads must prefer the in-memory
+  // mirror for these, otherwise the stale persisted value shadows the new one
+  // and every toggle silently reverts.
+  const memoryFirst = new Set();
 
   function read(key, fallback) {
     let raw = null;
-    try {
-      raw = localStorage.getItem(PREFIX + key);
-    } catch {
-      raw = null;
+    if (!memoryFirst.has(key)) {
+      try {
+        raw = localStorage.getItem(PREFIX + key);
+      } catch {
+        raw = null;
+      }
     }
-    if (raw === null && memory.has(key)) raw = memory.get(key);
+    if ((raw === null || memoryFirst.has(key)) && memory.has(key)) raw = memory.get(key);
     if (raw == null) return fallback;
     try {
       const value = JSON.parse(raw);
@@ -36,14 +42,17 @@
     memory.set(key, raw);
     try {
       localStorage.setItem(PREFIX + key, raw);
+      memoryFirst.delete(key);
       return true;
     } catch {
+      memoryFirst.add(key);
       return false;
     }
   }
 
   function remove(key) {
     memory.delete(key);
+    memoryFirst.delete(key);
     try {
       localStorage.removeItem(PREFIX + key);
     } catch {}

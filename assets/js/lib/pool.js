@@ -18,7 +18,12 @@
    * *enabled* set, which means anything shipped later defaults to excluded —
    * fine for 29 agents, wrong for a catalog that grows by dozens at a time.
    */
-  const getDisabled = () => new Set(VF.store.read(DISABLED_KEY, []));
+  const getDisabled = () => {
+    const stored = VF.store.read(DISABLED_KEY, []);
+    return new Set(
+      Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [],
+    );
+  };
 
   function setDisabled(set) {
     VF.store.write(DISABLED_KEY, [...set]);
@@ -36,21 +41,39 @@
   }
 
   /** Stored entries are already finalized, but re-finalize defensively in case
-   *  the schema gained a field since they were written. */
-  const getCustom = () => VF.store.read(CUSTOM_KEY, []).map((e) => VF.catalog.finalize(e));
+   *  the schema gained a field since they were written. Bad rows are dropped
+   *  rather than allowed to crash every screen that touches the pool. */
+  function getCustom() {
+    const stored = VF.store.read(CUSTOM_KEY, []);
+    if (!Array.isArray(stored)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of stored) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      if (typeof raw.id !== "string" || !raw.id || seen.has(raw.id)) continue;
+      if (typeof raw.text !== "string" || !raw.text.trim()) continue;
+      seen.add(raw.id);
+      out.push(VF.catalog.finalize(raw));
+    }
+    return out;
+  }
 
   function addCustom(entry) {
-    const custom = VF.store.read(CUSTOM_KEY, []);
+    const stored = VF.store.read(CUSTOM_KEY, []);
+    const custom = Array.isArray(stored) ? stored : [];
     custom.push(entry);
     VF.store.write(CUSTOM_KEY, custom);
     return entry;
   }
 
   function removeCustom(id) {
+    const stored = VF.store.read(CUSTOM_KEY, []);
     VF.store.write(
       CUSTOM_KEY,
-      VF.store.read(CUSTOM_KEY, []).filter((e) => e.id !== id),
+      (Array.isArray(stored) ? stored : []).filter((e) => e && e.id !== id),
     );
+    const disabled = getDisabled();
+    if (disabled.delete(id)) setDisabled(disabled);
   }
 
   /**

@@ -65,8 +65,16 @@ window.VF ||= {};
     if (!element) return { open() {}, close() {}, isOpen: () => false };
     const { onOpen, onClose } = hooks;
     let lastFocused = null;
+    let inertSiblings = [];
+    let focusinHandler = null;
 
     const isOpen = () => !element.hidden;
+
+    function focusables() {
+      return [...element.querySelectorAll(FOCUSABLE)].filter(
+        (node) => node.getClientRects().length > 0,
+      );
+    }
 
     function onKeydown(event) {
       if (event.key === "Escape") {
@@ -75,19 +83,50 @@ window.VF ||= {};
         return;
       }
       if (event.key !== "Tab") return;
-      const items = [...element.querySelectorAll(FOCUSABLE)].filter(
-        (node) => node.offsetParent !== null,
-      );
+      const items = focusables();
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      if (!element.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && active === last) {
         event.preventDefault();
         first.focus();
       }
+    }
+
+    function onFocusin(event) {
+      if (!isOpen() || element.contains(event.target)) return;
+      const items = focusables();
+      if (items.length) items[0].focus();
+    }
+
+    function restoreFocus() {
+      if (
+        lastFocused &&
+        lastFocused !== document.body &&
+        lastFocused !== document.documentElement &&
+        lastFocused.isConnected &&
+        lastFocused.getClientRects().length
+      ) {
+        lastFocused.focus();
+        if (document.activeElement === lastFocused) return;
+      }
+      // The trigger may have been re-rendered while the overlay was open
+      // (e.g. adding the first custom challenge rebuilds the picker).
+      const fallback = [...document.querySelectorAll(`[data-overlay-opener="${element.id}"]`)].find(
+        (node) => node.getClientRects().length > 0 && !node.disabled,
+      );
+      if (fallback) {
+        fallback.focus();
+        return;
+      }
+      if (element.contains(document.activeElement)) document.activeElement.blur();
     }
 
     function open() {
@@ -95,9 +134,16 @@ window.VF ||= {};
       lastFocused = document.activeElement;
       element.hidden = false;
       element.setAttribute("aria-hidden", "false");
+      document.body.classList.add("overlay-open");
+      inertSiblings = [...document.body.children].filter(
+        (node) => node !== element && !node.inert && node.tagName !== "SCRIPT",
+      );
+      for (const node of inertSiblings) node.inert = true;
       document.addEventListener("keydown", onKeydown);
+      focusinHandler = (event) => onFocusin(event);
+      document.addEventListener("focusin", focusinHandler);
       if (onOpen) onOpen();
-      const target = element.querySelector(FOCUSABLE);
+      const target = focusables()[0];
       if (target) target.focus();
     }
 
@@ -105,9 +151,14 @@ window.VF ||= {};
       if (!isOpen()) return;
       element.hidden = true;
       element.setAttribute("aria-hidden", "true");
+      document.body.classList.remove("overlay-open");
+      for (const node of inertSiblings) node.inert = false;
+      inertSiblings = [];
       document.removeEventListener("keydown", onKeydown);
+      if (focusinHandler) document.removeEventListener("focusin", focusinHandler);
+      focusinHandler = null;
       if (onClose) onClose();
-      if (lastFocused && lastFocused.focus) lastFocused.focus();
+      restoreFocus();
     }
 
     return { open, close, isOpen, element };

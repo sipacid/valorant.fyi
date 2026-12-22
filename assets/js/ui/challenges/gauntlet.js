@@ -33,6 +33,7 @@
       skipUsedOnCurrent: false,
       completed: [],
       skipped: [],
+      events: [],
       score: 0,
       finished: false,
       startedAt: Date.now(),
@@ -45,23 +46,43 @@
   const score = (state) => state.score;
 
   function elapsedMs(state) {
-    if (state.pausedAt) return state.accumulatedMs;
-    return state.accumulatedMs + (Date.now() - state.startedAt);
+    if (state.finished || state.pausedAt) return state.accumulatedMs || 0;
+    return (state.accumulatedMs || 0) + (Date.now() - state.startedAt);
   }
 
   function advance(state) {
     state.cursor += 1;
     // Fresh skip budget only after you actually complete something.
     state.skipUsedOnCurrent = false;
-    if (state.cursor >= state.queue.length) state.finished = true;
+    if (state.cursor >= state.queue.length) {
+      state.accumulatedMs = elapsedMs(state);
+      state.finished = true;
+    }
     return state;
+  }
+
+  function ensureEvents(state) {
+    if (Array.isArray(state.events)) return state.events;
+    state.events = [
+      ...state.completed.map((c) => ({ id: c.id, at: c.at || 0, kind: "done", points: c.points })),
+      ...state.skipped.map((id, i) => ({
+        id,
+        at: (state.startedAt || 0) + i,
+        kind: "skipped",
+        points: 0,
+      })),
+    ].sort((a, b) => a.at - b.at);
+    return state.events;
   }
 
   function completeCurrent(state) {
     const id = state.queue[state.cursor];
     if (!id || state.finished) return state;
     const entry = VF.runState.entryFor(state, id);
-    state.completed.push({ id, at: Date.now(), points: entry.points });
+    const at = Date.now();
+    const events = ensureEvents(state);
+    state.completed.push({ id, at, points: entry.points });
+    events.push({ id, at, kind: "done", points: entry.points });
     state.score += entry.points;
     return advance(state);
   }
@@ -75,10 +96,16 @@
     if (state.skipUsedOnCurrent || state.finished) return state;
     const id = state.queue[state.cursor];
     if (!id) return state;
+    const at = Date.now();
+    const events = ensureEvents(state);
     state.skipped.push(id);
+    events.push({ id, at, kind: "skipped", points: 0 });
     state.skipUsedOnCurrent = true;
     state.cursor += 1;
-    if (state.cursor >= state.queue.length) state.finished = true;
+    if (state.cursor >= state.queue.length) {
+      state.accumulatedMs = elapsedMs(state);
+      state.finished = true;
+    }
     return state;
   }
 
@@ -139,6 +166,7 @@
       type: "button",
       class: "gauntlet-action gauntlet-action--pause",
       onClick() {
+        if (state.finished) return;
         if (state.pausedAt) {
           state.startedAt = Date.now();
           state.pausedAt = null;
@@ -197,23 +225,36 @@
       );
     }
 
+    function historyEvents() {
+      if (Array.isArray(state.events) && state.events.length) return state.events;
+      // Older saved runs predate `events`; keep them rendering without crashing.
+      return [
+        ...state.completed.map((c) => ({ id: c.id, at: c.at || 0, kind: "done", points: c.points })),
+        ...state.skipped.map((id, i) => ({
+          id,
+          at: state.startedAt || 0,
+          kind: "skipped",
+          points: 0,
+          order: i,
+        })),
+      ].sort((a, b) => a.at - b.at || (a.order ?? 0) - (b.order ?? 0));
+    }
+
     function renderHistory() {
       history.innerHTML = "";
-      const rows = [
-        ...state.completed.map((c) => ({ id: c.id, done: true, points: c.points })),
-        ...state.skipped.map((id) => ({ id, done: false, points: 0 })),
-      ];
+      const rows = historyEvents();
       for (const row of rows.slice(-12).reverse()) {
+        const done = row.kind === "done";
         const entry = VF.runState.entryFor(state, row.id);
         history.appendChild(
           VF.el(
             "li",
-            { class: row.done ? "history-row is-done" : "history-row is-skipped" },
+            { class: done ? "history-row is-done" : "history-row is-skipped" },
             [
               VF.el("span", { class: "history-text", textContent: entry.text }),
               VF.el("span", {
                 class: "history-points",
-                textContent: row.done ? `+${row.points}` : "skipped",
+                textContent: done ? `+${row.points}` : "skipped",
               }),
             ],
           ),
@@ -225,13 +266,16 @@
       setScore(state.score);
       doneEl.textContent = String(state.completed.length);
       timerEl.textContent = VF.runState.formatDuration(elapsedMs(state));
-      pauseBtn.textContent = state.pausedAt ? "Resume" : "Pause";
+      pauseBtn.textContent = state.finished ? "Pause" : state.pausedAt ? "Resume" : "Pause";
+      pauseBtn.disabled = state.finished;
       completeBtn.disabled = state.finished || Boolean(state.pausedAt);
       skipBtn.disabled = state.finished || state.skipUsedOnCurrent || Boolean(state.pausedAt);
-      skipBtn.textContent = state.skipUsedOnCurrent ? "Skip used" : "Skip";
-      skipBtn.title = state.skipUsedOnCurrent
-        ? "You already skipped — complete this one to get your skip back"
-        : "One skip per draw. Skipped challenges score nothing.";
+      skipBtn.textContent = !state.finished && state.skipUsedOnCurrent ? "Skip used" : "Skip";
+      skipBtn.title = state.finished
+        ? "Run complete"
+        : state.skipUsedOnCurrent
+          ? "You already skipped — complete this one to get your skip back"
+          : "One skip per draw. Skipped challenges score nothing.";
       renderCard();
       renderHistory();
     }

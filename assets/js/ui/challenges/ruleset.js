@@ -24,15 +24,37 @@
     return picked;
   }
 
+  /**
+   * Orders rules by the tier's difficulty weights, deterministically from the
+   * seed RNG. Weighted exponential keys (Efraimidis–Spirakis): a bucket with
+   * more weight gets keys closer to 1, so its rules surface first.
+   */
+  function orderByTier(rules, rng, tierIndex) {
+    const weights = (VF.runState.tierAt(tierIndex) || {}).weights || [1, 1, 1, 1];
+    return rules
+      .map((rule) => {
+        const weight = Math.max(weights[rule.difficulty - 1] ?? 0, 0.001);
+        const u = Math.max(rng(), Number.MIN_VALUE);
+        return { rule, key: Math.pow(u, 1 / weight) };
+      })
+      .sort((a, b) => b.key - a.key || (a.rule.id < b.rule.id ? -1 : a.rule.id > b.rule.id ? 1 : 0))
+      .map((row) => row.rule);
+  }
+
+  function availableCount(pool) {
+    const rules = (pool || []).filter((e) => e.kind === "rule");
+    return dedupeConflicts(rules, rules.length).length;
+  }
+
   function build({ seedStr, seed, pool, agent }) {
     const rules = pool.filter((e) => e.kind === "rule");
-    if (rules.length < MIN_RULES) return null;
+    if (dedupeConflicts(rules, rules.length).length < MIN_RULES) return null;
 
     const rng = VF.seed.seedRng(seedStr, "ruleset");
     const count = MIN_RULES + VF.rng.randInt(rng, MAX_RULES - MIN_RULES + 1);
     // Ordered by the tier's mix, then deduped — so a Very Hard contract reaches
     // for the punishing rules first.
-    const picked = dedupeConflicts(VF.runState.pickEntries(rules, rules.length, rng, seed), count);
+    const picked = dedupeConflicts(orderByTier(rules, rng, seed.tier), count);
     if (picked.length < MIN_RULES) return null;
 
     return {
@@ -53,6 +75,11 @@
   function render(root, state, api) {
     root.innerHTML = "";
 
+    const scoreEl = VF.el("span", { class: "run-score-value" });
+    const setScore = VF.tamper.watchScore(scoreEl);
+    api.onTeardown(setScore.stop);
+    setScore(score(state));
+
     const header = VF.el("div", { class: "run-header" }, [
       VF.el("div", { class: "run-title" }, [
         VF.el("h2", { textContent: "The Contract" }),
@@ -61,7 +88,7 @@
       VF.el("div", { class: "run-stats" }, [
         VF.el("div", { class: "run-stat run-stat--score" }, [
           VF.el("span", { class: "run-stat-label", textContent: "Handicap" }),
-          VF.el("span", { class: "run-score-value", textContent: String(score(state)) }),
+          scoreEl,
         ]),
       ]),
     ]);
@@ -107,6 +134,7 @@
     build,
     render,
     score,
+    availableCount,
     dedupeConflicts,
   };
 })(window.VF);
