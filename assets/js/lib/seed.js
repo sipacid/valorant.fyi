@@ -25,7 +25,7 @@
    * Bumped on every catalog append. Baked into the seed so a card made today
    * still regenerates exactly after the catalog grows — see VF.pool.resolve.
    */
-  const CATALOG_VERSION = 2;
+  const CATALOG_VERSION = 3;
 
   const MODES = ["bingo", "draw", "ruleset", "gauntlet"];
 

@@ -38,7 +38,7 @@ const API = "https://valorant-api.com/v1";
  */
 const EXPECTED_TITLES = [
   "Astra", "Breach", "Brimstone", "Chamber", "Clove", "Cypher", "Deadlock",
-  "Fade", "Gekko", "Harbor", "Iso", "Jett", "KAY/O", "Killjoy", "Miks",
+  "Fade", "Gekko", "Harbor", "Hush", "Iso", "Jett", "KAY/O", "Killjoy", "Miks",
   "Neon", "Omen", "Phoenix", "Raze", "Reyna", "Sage", "Skye", "Sova", "Tejo",
   "Veto", "Viper", "Vyse", "Waylay", "Yoru",
 ];
@@ -90,6 +90,7 @@ const ABILITY_KINDS = {
   Fade:      { C: "control",  Q: "control",  E: "recon",    X: "control" },
   Gekko:     { C: "lethal",   Q: "control",  E: "control",  X: "lethal" },
   Harbor:    { C: "control",  Q: "wall",     E: "wall",     X: "control" },
+  Hush:      { C: "mobility", Q: "control",  E: "control",  X: "control" },
   Iso:       { C: "wall",     Q: "control",  E: "buff",     X: "buff" },
   Jett:      { C: "smoke",    Q: "mobility", E: "mobility", X: "lethal" },
   "KAY/O":   { C: "lethal",   Q: "control",  E: "control",  X: "control" },

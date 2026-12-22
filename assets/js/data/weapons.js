@@ -23,6 +23,7 @@
     { name: "Outlaw", cat: "Sniper", cost: 2400, icon: "./assets/img/icons/weapons/outlaw.png" },
     { name: "Phantom", cat: "Rifle", cost: 2900, icon: "./assets/img/icons/weapons/phantom.png" },
     { name: "Vandal", cat: "Rifle", cost: 2900, icon: "./assets/img/icons/weapons/vandal.png" },
+    { name: "Warden", cat: "Rifle", cost: 2900, icon: "./assets/img/icons/weapons/warden.png" },
     { name: "Odin", cat: "Heavy", cost: 3200, icon: "./assets/img/icons/weapons/odin.png" },
     { name: "Operator", cat: "Sniper", cost: 4700, icon: "./assets/img/icons/weapons/operator.png" },
   ];

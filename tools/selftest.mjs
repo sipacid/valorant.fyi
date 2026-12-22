@@ -804,7 +804,7 @@ check(
 // The 4-kill tier is tombstoned, not deleted: gone from today's pool, still
 // resolvable for a card shared before it was retired.
 const fourKills = CATALOG.filter((e) => e.id.startsWith("obj.wpn.kills-in-round/") && e.id.endsWith("/4"));
-check("all 19 four-kill entries still exist as tombstones", fourKills.length === 19, String(fourKills.length));
+check("all 20 four-kill entries still exist as tombstones", fourKills.length === 20, String(fourKills.length));
 check("they are all marked removed in catalog 2", fourKills.every((e) => e.removedIn === 2));
 
 const todaysPool = VF.pool.resolve({ seed: null, agentMode: 0, diffMask: 0b1111 }).pool;
@@ -828,7 +828,7 @@ const catalogOnePool = VF.pool.resolve({
   ),
 }).pool;
 check(
-  "a catalog-1 seed still sees all 19 of them",
+  "a catalog-1 seed still sees all 20 of them",
   fourKills.every((e) => catalogOnePool.some((p) => p.id === e.id)),
 );
 check(

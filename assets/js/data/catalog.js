@@ -897,6 +897,17 @@
     ],
   };
 
+  /** Catalog version 3 — added with Hush. Append-only like everything above. */
+  const AGENT_COMBOS_4 = {
+    Hush: [
+      ["displacement-double", "Get 2 kills with one Displacement", 4],
+      ["displacement-reset", "Kill two enemies, let Displacement reset, and use it again in the same round", 3, "round"],
+      ["suspension-clutch", "Win a 1v2 or better during Suspension", 4],
+      ["flashbulb-entry", "Get the opening kill off a Flashbulb", 2],
+      ["flow-airborne-kill", "Get a kill while airborne from Flow", 3],
+    ],
+  };
+
   /**
    * Abilities you can get more mileage out of than you can buy — reclaims,
    * pickups and recharges. Deliberately restricted to agents where it's actually
@@ -952,6 +963,11 @@
     Yoru: [["bad-gatecrash", "Teleport into the enemy team and die on arrival", 2]],
   };
 
+  /** Agent memes added in catalog version 3 — same rules as AGENT_MEMES. */
+  const AGENT_MEMES_2 = {
+    Hush: [["levitate-still", "Use Flow to levitate in place while the enemy team walks past you", 2]],
+  };
+
   // ------------------------------------------------------------------
   // Per-agent ability challenges
   //
@@ -964,6 +980,15 @@
 
   const KILL_KINDS = ["lethal"];
   const ASSIST_KINDS = ["lethal", "control", "recon"];
+
+  /**
+   * Agents added after the catalog shipped. Their generated ability challenges
+   * need the catalog version they arrived in so older shared cards stay pinned
+   * to the roster they were drawn from.
+   */
+  const AGENT_SINCE = {
+    Hush: 3,
+  };
 
   /** How to describe an enemy that ability has been used on. */
   const AFFECTED_VERB = {
@@ -1034,6 +1059,7 @@
             scope: family.scope,
             tags: ["agent", "utility"],
             agent: agent.title,
+            since: AGENT_SINCE[agent.title] ?? 1,
           });
         }
       }
@@ -1079,7 +1105,7 @@
     e.family = e.id.includes("/") ? e.id.slice(0, e.id.indexOf("/")) : e.id;
     // Sharability — the structural fix for cross-player desync. A shared card may
     // only hold tiles that are identically eligible for every player, whatever
-    // agent they rolled. C/Q/E/X exist on all 29 agents; `passive` does not, and
+    // agent they rolled. C/Q/E/X exist on every agent; `passive` does not, and
     // an agent-named tile obviously can't apply to a lobby.
     //
     // Computed here rather than trusted from the stored object, because custom
@@ -1130,8 +1156,10 @@
       { table: AGENT_COMBOS, prefix: "obj.agent", tags: ["agent", "utility"], since: 1 },
       { table: AGENT_COMBOS_2, prefix: "obj.agent", tags: ["agent", "utility"], since: 1 },
       { table: AGENT_COMBOS_3, prefix: "obj.agent", tags: ["agent", "utility"], since: 2 },
+      { table: AGENT_COMBOS_4, prefix: "obj.agent", tags: ["agent", "utility"], since: 3 },
       { table: AGENT_RECHARGE, prefix: "obj.agent", tags: ["agent", "utility"], since: 2 },
       { table: AGENT_MEMES, prefix: "meme.agent", tags: ["agent", "meme", "social"], since: 2 },
+      { table: AGENT_MEMES_2, prefix: "meme.agent", tags: ["agent", "meme", "social"], since: 3 },
     ];
 
     for (const { table, prefix, tags, since } of AGENT_TABLES) {
